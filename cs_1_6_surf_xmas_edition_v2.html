@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CS 1.6 Surf: Xmas Edition</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r160 z jsDelivr -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    <!-- Fonty -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #050b18;
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Klasický zelený CS 1.6 crosshair */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 15;
+            display: none;
+        }
+        .ch-line {
+            position: absolute;
+            background: rgba(60, 255, 110, 0.92);
+            box-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+        }
+        .ch-t { width: 2px; height: 8px; left: -1px; top: -12px; }
+        .ch-b { width: 2px; height: 8px; left: -1px; top: 4px; }
+        .ch-l { width: 8px; height: 2px; top: -1px; left: -12px; }
+        .ch-r { width: 8px; height: 2px; top: -1px; left: 4px; }
+        .ch-d { width: 2px; height: 2px; left: -1px; top: -1px; background: rgba(60, 255, 110, 0.95); }
+
+        /* Efekt rychlosti na okrajích obrazovky */
+        #speed-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 5;
+            opacity: 0;
+            transition: opacity 0.12s ease;
+            background: radial-gradient(circle, transparent 48%, rgba(165, 225, 255, 0.45) 100%);
+        }
+
+        /* Záblesk sněhu při restartu / checkpointu */
+        #flash-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 18;
+            opacity: 0;
+            background: radial-gradient(circle, rgba(255,255,255,0.65), rgba(186,230,253,0.85));
+            transition: opacity 0.25s ease;
+        }
+
+        /* Glassmorphism karty */
+        .frost-card {
+            background: rgba(10, 19, 38, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(186, 230, 253, 0.2);
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        }
+        .frost-pill {
+            background: rgba(10, 19, 38, 0.65);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+        }
+
+        /* Vánoční tlačítko */
+        .xmas-btn {
+            background: linear-gradient(135deg, #e11d48 0%, #991b1b 100%);
+            border: 1px solid rgba(253, 224, 71, 0.55);
+            box-shadow: 0 8px 28px rgba(225, 29, 72, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .xmas-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 34px rgba(225, 29, 72, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+        }
+        .xmas-btn:active {
+            transform: translateY(1px);
+        }
+
+        /* Stylované slidery */
+        input[type="range"].frost-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            border-radius: 999px;
+            background: rgba(148, 163, 184, 0.3);
+            outline: none;
+        }
+        input[type="range"].frost-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #38bdf8;
+            border: 2px solid #ffffff;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+        }
+    </style>
+</head>
+<body class="text-white">
+
+    <!-- 3D Plátno -->
+    <div id="game-container" class="fixed inset-0"></div>
+
+    <!-- Vizuální efekty -->
+    <div id="speed-vignette"></div>
+    <div id="flash-overlay"></div>
+
+    <!-- Crosshair -->
+    <div id="crosshair">
+        <div class="ch-line ch-t"></div>
+        <div class="ch-line ch-b"></div>
+        <div class="ch-line ch-l"></div>
+        <div class="ch-line ch-r"></div>
+        <div class="ch-line ch-d"></div>
+    </div>
+
+    <!-- Toast notifikace (Checkpoint apod.) -->
+    <div id="toast" class="fixed top-24 left-1/2 -translate-x-1/2 z-25 pointer-events-none opacity-0 transition-all duration-300 transform -translate-y-2">
+        <div class="px-5 py-2 rounded-full bg-emerald-500/25 border border-emerald-400/60 backdrop-blur-md text-emerald-200 font-bold text-sm tracking-wide shadow-lg">
+            🎄 CHECKPOINT 1 ULOŽEN!
+        </div>
+    </div>
+
+    <!-- Aktivní HUD -->
+    <div id="hud" class="fixed inset-0 pointer-events-none z-20 hidden flex-col justify-between p-4 sm:p-6">
+        <!-- Horní řada -->
+        <div class="grid grid-cols-3 items-start gap-2">
+            <!-- Levý prostor -->
+            <div class="flex flex-col items-start gap-2">
+                <div class="frost-pill rounded-xl px-3.5 py-2">
+                    <div class="text-[10px] uppercase tracking-widest text-sky-300 font-semibold">Úsek</div>
+                    <div id="stage-display" class="mono text-sm sm:text-base font-bold text-white">1 / 2</div>
+                </div>
+            </div>
+
+            <!-- Střed: Čas + SURFING indikátor -->
+            <div class="flex flex-col items-center gap-2">
+                <div class="frost-pill rounded-2xl px-5 py-2 text-center shadow-lg">
+                    <div id="timer-display" class="mono text-2xl sm:text-3xl font-extrabold text-white leading-none">00:00.00</div>
+                </div>
+                <div id="surf-badge" class="opacity-0 scale-90 transition-all duration-150 px-4 py-1 rounded-full bg-cyan-500/25 border border-cyan-300/70 text-cyan-200 text-xs font-extrabold tracking-widest uppercase shadow-[0_0_20px_rgba(34,211,238,0.45)] flex items-center gap-1.5">
+                    <span id="surf-arrow-left" class="hidden">◀</span>
+                    <span>SURFING</span>
+                    <span id="surf-arrow-right" class="hidden">▶</span>
+                </div>
+            </div>
+
+            <!-- Pravý horní roh: Nápověda -->
+            <div class="flex justify-end">
+                <div class="frost-pill rounded-xl px-3.5 py-2 text-[11px] sm:text-xs text-slate-200 flex flex-wrap justify-end gap-x-3 gap-y-1">
+                    <span><kbd class="mono text-amber-300 font-bold">R</kbd> Start</span>
+                    <span><kbd class="mono text-amber-300 font-bold">C</kbd> Checkpoint</span>
+                    <span><kbd class="mono text-amber-300 font-bold">M</kbd> Zvuk</span>
+                    <span><kbd class="mono text-amber-300 font-bold">ESC</kbd> Nastavení</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Spodní řada: Key visualizer + Speedometer -->
+        <div class="flex flex-col items-center gap-2.5 mb-1">
+            <!-- Vizualizér kláves -->
+            <div class="flex flex-col items-center gap-1">
+                <div id="kv-w" class="w-8 h-7 rounded-md frost-pill flex items-center justify-center mono text-xs font-bold text-slate-300 transition-colors">W</div>
+                <div class="flex gap-1">
+                    <div id="kv-a" class="w-8 h-7 rounded-md frost-pill flex items-center justify-center mono text-xs font-bold text-slate-300 transition-colors">A</div>
+                    <div id="kv-s" class="w-8 h-7 rounded-md frost-pill flex items-center justify-center mono text-xs font-bold text-slate-300 transition-colors">S</div>
+                    <div id="kv-d" class="w-8 h-7 rounded-md frost-pill flex items-center justify-center mono text-xs font-bold text-slate-300 transition-colors">D</div>
+                    <div id="kv-space" class="px-3 h-7 rounded-md frost-pill flex items-center justify-center mono text-[10px] font-bold text-slate-300 transition-colors">SPACE</div>
+                </div>
+            </div>
+
+            <!-- Rychloměr -->
+            <div class="frost-pill rounded-2xl px-7 py-2.5 text-center shadow-2xl min-w-[170px]">
+                <div id="speed-display" class="mono text-4xl sm:text-5xl font-extrabold text-white leading-none tracking-tight">0</div>
+                <div class="text-[10px] uppercase tracking-widest text-sky-200/80 font-bold mt-1">u/s</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Úvodní / Pauza / Nastavení obrazovka -->
+    <div id="menu-overlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
+        <div class="frost-card max-w-lg w-full rounded-3xl p-6 sm:p-8 text-center relative overflow-hidden">
+            <!-- Vánoční světelná lišta -->
+            <div class="absolute top-0 left-0 right-0 h-1.5 flex">
+                <div class="flex-1 bg-rose-500"></div>
+                <div class="flex-1 bg-amber-300"></div>
+                <div class="flex-1 bg-emerald-400"></div>
+                <div class="flex-1 bg-sky-400"></div>
+                <div class="flex-1 bg-rose-500"></div>
+                <div class="flex-1 bg-amber-300"></div>
+            </div>
+
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/35 text-rose-200 text-xs font-bold uppercase tracking-wider mb-3 mt-1">
+                ❄️ surf_xmas_v2 • GoldSrc Physics
+            </div>
+
+            <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-white mb-2">
+                CS 1.6 SURF: <span class="text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-400">XMAS EDITION</span>
+            </h1>
+
+            <p id="menu-subtitle" class="text-slate-300 text-sm mb-5">
+                Vylepšená vánoční trať s lepkavou surfovou fyzikou, checkpointem a autentickým skluzem po stěnách.
+            </p>
+
+            <!-- Ovládací štítky -->
+            <div class="grid grid-cols-2 gap-2 text-left bg-slate-950/55 border border-white/10 rounded-2xl p-3.5 mb-5 text-xs">
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded bg-white/10 mono font-bold text-amber-300">A / D</span>
+                    <span class="text-slate-200">Strafe ke stěně</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded bg-white/10 mono font-bold text-amber-300">Myš</span>
+                    <span class="text-slate-200">Plynulé zatáčení</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded bg-white/10 mono font-bold text-amber-300">Nedrž W</span>
+                    <span class="text-slate-200">na šikmé rampě</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded bg-white/10 mono font-bold text-amber-300">R / C</span>
+                    <span class="text-slate-200">Start / Checkpoint</span>
+                </div>
+            </div>
+
+            <!-- Nastavení -->
+            <div class="space-y-3.5 text-left bg-slate-950/45 border border-white/10 rounded-2xl p-4 mb-6 text-xs">
+                <div>
+                    <div class="flex justify-between mb-1.5">
+                        <span class="font-semibold text-sky-200">Přilnavost ke stěně</span>
+                        <span id="stickiness-val" class="mono font-bold text-amber-300">85%</span>
+                    </div>
+                    <input id="stickiness-slider" type="range" min="20" max="100" value="85" class="frost-slider">
+                </div>
+                <div>
+                    <div class="flex justify-between mb-1.5">
+                        <span class="font-semibold text-sky-200">Citlivost myši</span>
+                        <span id="sens-val" class="mono font-bold text-amber-300">2.2</span>
+                    </div>
+                    <input id="sens-slider" type="range" min="0.5" max="5.0" step="0.1" value="2.2" class="frost-slider">
+                </div>
+                <div class="flex items-center justify-between pt-1">
+                    <span class="font-semibold text-sky-200">Zvuky klouzání & efekty</span>
+                    <button id="mute-toggle-btn" class="px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-bold hover:bg-emerald-500/30 transition cursor-pointer">
+                        🔊 Zapnuto
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex gap-2.5">
+                <button id="play-btn" class="xmas-btn flex-1 py-3.5 rounded-2xl font-extrabold text-lg text-white cursor-pointer">
+                    Hrát
+                </button>
+                <button id="menu-restart-btn" class="hidden px-4 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 font-bold text-sm text-white transition cursor-pointer">
+                    Restart
+                </button>
+            </div>
+
+            <p id="iframe-hint" class="text-[11px] text-slate-400 mt-3">
+                Tip: Pokud náhled blokuje zamknutí myši, drž levé tlačítko myši a táhni pro otáčení kamery.
+            </p>
+        </div>
+    </div>
+
+    <!-- Cíl obrazovka -->
+    <div id="win-overlay" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+        <div class="frost-card max-w-md w-full rounded-3xl p-8 text-center border-emerald-400/40">
+            <div class="text-5xl mb-3">🎄🎁✨</div>
+            <h2 class="text-3xl font-extrabold text-white mb-1">Cíl dosažen!</h2>
+            <p class="text-emerald-300 text-sm mb-6">Zvládl jsi celou vánoční surf trať až k velkému stromečku!</p>
+
+            <div class="bg-slate-950/65 border border-white/10 rounded-2xl p-5 mb-6">
+                <div class="text-xs uppercase tracking-widest text-slate-400 mb-1">Tvůj čas</div>
+                <div id="final-time" class="mono text-4xl font-extrabold text-amber-300">00:00.00</div>
+                <div class="text-xs text-slate-400 mt-2">
+                    Nejlepší čas: <span id="best-time" class="mono text-emerald-400 font-bold">--:--.--</span>
+                </div>
+            </div>
+
+            <button id="restart-win-btn" class="xmas-btn w-full py-3.5 rounded-2xl font-extrabold text-lg text-white cursor-pointer">
+                Hrát znovu
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // KONFIGURACE FYZIKY (GoldSrc / CS 1.6 SURF)
+        // =========================================================================
+        // Měřítko: 1 Three.js jednotka ≈ 24 Hammer units (u)
+        const UNITS_PER_METER = 24.0;
+
+        const PHYS = {
+            fixedDt: 1 / 120,           // Pevný physics substep (120 Hz) proti tunelování
+            maxFrameDt: 0.05,           // Bezpečnostní limit při lag spiku
+            gravity: 28.0,              // Gravitace (~672 u/s²)
+            jumpVel: 11.4,              // Výskok (~273 u/s)
+            groundAccel: 14.0,
+            groundFriction: 5.5,
+            maxGroundSpeed: 10.8,       // ~259 u/s
+            airAccel: 150.0,            // sv_airaccelerate 150
+            airWishCap: 1.25,           // 30 Hammer units / 24 = 1.25 (klasický CS 1.6 strafe cap)
+            maxAirSpeed: 76.0,          // ~1824 u/s
+            playerRadius: 0.65,         // Poloměr kolizní kapsle/koule
+            eyeOffset: 1.05,            // Výška očí od středu spodní koule
+            stickyProbeDist: 0.58,      // Dosah magnetického "přisátí" k rampě
+            rampMinNormalY: 0.15,       // Minimální sklon pro surf
+            rampMaxNormalY: 0.78,       // Maximální sklon pro surf (výš už je to rovná zem)
+            mouseSensitivity: 0.0022,
+            wallStickiness: 0.85        // 0.2 až 1.0 (uživatelský slider)
+        };
+
+        // =========================================================================
+        // GLOBÁLNÍ PROMĚNNÉ
+        // =========================================================================
+        let scene, camera, renderer;
+        let lastFrameTime = 0;
+        let accumulator = 0;
+
+        let isPlaying = false;
+        let isFinished = false;
+        let pointerLocked = false;
+        let isDraggingLook = false;
+        let lastDragX = 0, lastDragY = 0;
+
+        let timerStarted = false;
+        let elapsedTime = 0;
+        let bestTime = localStorage.getItem('surf_xmas_v2_best') ? parseFloat(localStorage.getItem('surf_xmas_v2_best')) : null;
+        let currentStage = 1; // 1 = Start, 2 = Checkpoint 1
+
+        // Spawn a Checkpoint
+        const startSpawn = new THREE.Vector3(0, 26.5, 4);
+        const startYaw = 0;
+        let activeSpawn = startSpawn.clone();
+        let activeYaw = startYaw;
+
+        // Stav hráče (pos = střed kolizní koule u nohou)
+        const player = {
+            pos: startSpawn.clone(),
+            vel: new THREE.Vector3(0, 0, 0),
+            yaw: 0,
+            pitch: -0.08,
+            roll: 0,
+            onGround: false,
+            onRamp: false,
+            rampNormal: new THREE.Vector3(0, 1, 0),
+            rampSide: 0, // -1 = stěna vlevo, +1 = stěna vpravo (z pohledu hráče)
+            wishJump: false
+        };
+
+        const keys = { w: false, a: false, s: false, d: false, space: false };
+
+        // Geometrie kolizí (Single Source of Truth)
+        const solidBoxes = [];       // Plošiny
+        const collisionTris = [];    // Přesné trojúhelníky vygenerované přímo z ramp
+        let checkpointBounds = null;
+        let finishBounds = null;
+
+        // Vizuální dynamické objekty
+        let snowField = null;
+        let sprayParticles = null;
+        let sprayData = [];
+        let fireworkParticles = null;
+        let fireworkData = [];
+        let blinkingLights = [];
+        let auroraMesh = null;
+        let iceTexture = null;
+
+        // =========================================================================
+        // WEB AUDIO API (syntetizované zvuky bez externích souborů)
+        // =========================================================================
+        const audio = {
+            ctx: null,
+            master: null,
+            noiseGain: null,
+            noiseFilter: null,
+            windGain: null,
+            windFilter: null,
+            muted: false,
+            ready: false,
+
+            init() {
+                if (this.ready) return;
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                this.ctx = new AudioCtx();
+                this.master = this.ctx.createGain();
+                this.master.gain.value = this.muted ? 0 : 0.45;
+                this.master.connect(this.ctx.destination);
+
+                // Bílý šum buffer pro skluz na ledu i vítr
+                const bufferSize = this.ctx.sampleRate * 2;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+                // 1) Ice slide scrape
+                const scrapeSrc = this.ctx.createBufferSource();
+                scrapeSrc.buffer = buffer;
+                scrapeSrc.loop = true;
+                this.noiseFilter = this.ctx.createBiquadFilter();
+                this.noiseFilter.type = 'bandpass';
+                this.noiseFilter.frequency.value = 1400;
+                this.noiseFilter.Q.value = 1.4;
+                this.noiseGain = this.ctx.createGain();
+                this.noiseGain.gain.value = 0;
+                scrapeSrc.connect(this.noiseFilter).connect(this.noiseGain).connect(this.master);
+                scrapeSrc.start();
+
+                // 2) Wind rush
+                const windSrc = this.ctx.createBufferSource();
+                windSrc.buffer = buffer;
+                windSrc.loop = true;
+                this.windFilter = this.ctx.createBiquadFilter();
+                this.windFilter.type = 'lowpass';
+                this.windFilter.frequency.value = 320;
+                this.windGain = this.ctx.createGain();
+                this.windGain.gain.value = 0;
+                windSrc.connect(this.windFilter).connect(this.windGain).connect(this.master);
+                windSrc.start();
+
+                this.ready = true;
+            },
+
+            resume() {
+                if (!this.ready) this.init();
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            },
+
+            setMuted(mute) {
+                this.muted = mute;
+                if (this.master) {
+                    this.master.gain.setTargetAtTime(mute ? 0 : 0.45, this.ctx.currentTime, 0.04);
+                }
+            },
+
+            updateSlide(speedUnits, onRamp, active) {
+                if (!this.ready || this.muted || !active) {
+                    if (this.noiseGain) this.noiseGain.gain.setTargetAtTime(0, this.ctx ? this.ctx.currentTime : 0, 0.08);
+                    if (this.windGain) this.windGain.gain.setTargetAtTime(0, this.ctx ? this.ctx.currentTime : 0, 0.08);
+                    return;
+                }
+                const now = this.ctx.currentTime;
+                const normSpeed = Math.min(1, speedUnits / 1300);
+
+                // Skluz na rampě je ostrý a zřetelný
+                const slideTarget = onRamp ? Math.min(0.42, 0.08 + normSpeed * 0.34) : 0;
+                this.noiseGain.gain.setTargetAtTime(slideTarget, now, 0.04);
+                this.noiseFilter.frequency.setTargetAtTime(900 + normSpeed * 1800, now, 0.05);
+
+                // Vítr ve vzduchu
+                const windTarget = Math.min(0.26, normSpeed * normSpeed * 0.28);
+                this.windGain.gain.setTargetAtTime(windTarget, now, 0.08);
+                this.windFilter.frequency.setTargetAtTime(220 + normSpeed * 650, now, 0.08);
+            },
+
+            playChime(notes = [523.25, 659.25, 783.99, 1046.5]) {
+                if (!this.ready || this.muted) return;
+                const now = this.ctx.currentTime;
+                notes.forEach((freq, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const g = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now + i * 0.09);
+                    g.gain.setValueAtTime(0.0001, now + i * 0.09);
+                    g.gain.exponentialRampToValueAtTime(0.22, now + i * 0.09 + 0.02);
+                    g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.09 + 0.55);
+                    osc.connect(g).connect(this.master);
+                    osc.start(now + i * 0.09);
+                    osc.stop(now + i * 0.09 + 0.6);
+                });
+            }
+        };
+
+        // =========================================================================
+        // PROCEDURÁLNÍ TEXTURA LEDU & SNĚHU (pro jasný pocit rychlosti)
+        // =========================================================================
+        function createIceRampTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+
+            // Podkladový modrobílý ledový gradient
+            const grad = ctx.createLinearGradient(0, 0, 256, 256);
+            grad.addColorStop(0, '#d8f1ff');
+            grad.addColorStop(0.5, '#b6e0fa');
+            grad.addColorStop(1, '#e6f6ff');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 256, 256);
+
+            // Jemné šikmé čáry skluzu
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+            ctx.lineWidth = 3;
+            for (let i = -256; i < 512; i += 24) {
+                ctx.beginPath();
+                ctx.moveTo(i, 0);
+                ctx.lineTo(i + 96, 256);
+                ctx.stroke();
+            }
+
+            // Modré jemné prasklinky / stíny pro kontrast při rychlosti
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 256; i += 32) {
+                ctx.beginPath();
+                ctx.moveTo(0, i);
+                ctx.lineTo(256, i);
+                ctx.stroke();
+            }
+
+            // Třpytivé sněhové vločky
+            for (let i = 0; i < 160; i++) {
+                ctx.fillStyle = `rgba(255,255,255,${0.3 + Math.random() * 0.6})`;
+                ctx.beginPath();
+                ctx.arc(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 1.8, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(2, 6);
+            return tex;
+        }
+
+        // =========================================================================
+        // INICIALIZACE THREE.JS SCÉNY
+        // =========================================================================
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x060f24);
+            scene.fog = new THREE.FogExp2(0x081630, 0.0028);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 900);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('game-container').appendChild(renderer.domElement);
+
+            iceTexture = createIceRampTexture();
+
+            setupLights();
+            createNightSkyAndAurora();
+            createSnowField();
+            createSprayParticles();
+            createFireworkParticles();
+            buildCourseV2();
+
+            resetToStart();
+            setupEvents();
+
+            lastFrameTime = performance.now();
+            requestAnimationFrame(loop);
+        }
+
+        function setupLights() {
+            const hemi = new THREE.HemisphereLight(0x9ec5ff, 0x1e2c4a, 0.95);
+            scene.add(hemi);
+
+            const moonLight = new THREE.DirectionalLight(0xdcebff, 1.15);
+            moonLight.position.set(80, 140, 60);
+            moonLight.castShadow = true;
+            moonLight.shadow.mapSize.width = 2048;
+            moonLight.shadow.mapSize.height = 2048;
+            moonLight.shadow.camera.near = 20;
+            moonLight.shadow.camera.far = 480;
+            const d = 220;
+            moonLight.shadow.camera.left = -d;
+            moonLight.shadow.camera.right = d;
+            moonLight.shadow.camera.top = d;
+            moonLight.shadow.camera.bottom = -d;
+            scene.add(moonLight);
+        }
+
+        function createNightSkyAndAurora() {
+            // Hvězdná obloha
+            const starCount = 2000;
+            const starPos = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount; i++) {
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(Math.random() * 1.15 - 0.15);
+                const r = 380 + Math.random() * 180;
+                starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+                starPos[i * 3 + 1] = Math.abs(r * Math.cos(phi)) + 15;
+                starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta) - 220;
+            }
+            const starGeo = new THREE.BufferGeometry();
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+            const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.5, transparent: true, opacity: 0.9 });
+            scene.add(new THREE.Points(starGeo, starMat));
+
+            // Měsíc
+            const moon = new THREE.Mesh(
+                new THREE.SphereGeometry(20, 24, 24),
+                new THREE.MeshBasicMaterial({ color: 0xfff6cf })
+            );
+            moon.position.set(160, 175, -480);
+            scene.add(moon);
+
+            // Polární záře (Aurora)
+            const aGeo = new THREE.PlaneGeometry(520, 95, 36, 4);
+            const aPos = aGeo.attributes.position;
+            for (let i = 0; i < aPos.count; i++) {
+                const x = aPos.getX(i);
+                aPos.setZ(i, Math.sin(x * 0.025) * 35);
+            }
+            aGeo.computeVertexNormals();
+            const aMat = new THREE.MeshBasicMaterial({
+                color: 0x2dd4bf,
+                transparent: true,
+                opacity: 0.16,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            auroraMesh = new THREE.Mesh(aGeo, aMat);
+            auroraMesh.position.set(0, 115, -360);
+            auroraMesh.rotation.x = 0.25;
+            scene.add(auroraMesh);
+        }
+
+        function createSnowField() {
+            const count = 2200;
+            const pos = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+                pos[i * 3] = (Math.random() - 0.5) * 140;
+                pos[i * 3 + 1] = (Math.random() - 0.5) * 90;
+                pos[i * 3 + 2] = (Math.random() - 0.5) * 140;
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.38, transparent: true, opacity: 0.8 });
+            snowField = new THREE.Points(geo, mat);
+            scene.add(snowField);
+        }
+
+        function createSprayParticles() {
+            const count = 90;
+            const pos = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+                pos[i * 3] = 0; pos[i * 3 + 1] = -999; pos[i * 3 + 2] = 0;
+                sprayData.push({ life: 0, vel: new THREE.Vector3() });
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            const mat = new THREE.PointsMaterial({ color: 0xd8f3ff, size: 0.32, transparent: true, opacity: 0.85 });
+            sprayParticles = new THREE.Points(geo, mat);
+            scene.add(sprayParticles);
+        }
+
+        function createFireworkParticles() {
+            const count = 160;
+            const pos = new Float32Array(count * 3);
+            const colors = new Float32Array(count * 3);
+            const palette = [
+                new THREE.Color(0xff4d6d),
+                new THREE.Color(0xffd166),
+                new THREE.Color(0x06d6a0),
+                new THREE.Color(0x38bdf8)
+            ];
+            for (let i = 0; i < count; i++) {
+                pos[i * 3 + 1] = -999;
+                const c = palette[i % palette.length];
+                colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+                fireworkData.push({ life: 0, vel: new THREE.Vector3() });
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            const mat = new THREE.PointsMaterial({ size: 0.65, vertexColors: true, transparent: true, opacity: 0.9 });
+            fireworkParticles = new THREE.Points(geo, mat);
+            scene.add(fireworkParticles);
+        }
+
+        // =========================================================================
+        // SINGLE SOURCE OF TRUTH: ANALYTICKÉ RAMPY & KOLIZNÍ TROJÚHELNÍKY
+        // =========================================================================
+        function addCollisionTriangle(a, b, c) {
+            const ab = new THREE.Vector3().subVectors(b, a);
+            const ac = new THREE.Vector3().subVectors(c, a);
+            const normal = new THREE.Vector3().crossVectors(ab, ac).normalize();
+            collisionTris.push({ a: a.clone(), b: b.clone(), c: c.clone(), normal });
+        }
+
+        /**
+         * Přidá trojúhelníkovou surf rampu (wedge). Stejné vrcholy vytvoří 3D mesh i kolizní trojúhelníky.
+         * Ideální sklon pro CS 1.6 surf: ~48° (poměr height / halfW ≈ 1.05 až 1.25 -> normal.y ≈ 0.62 - 0.69)
+         */
+        function addSurfRamp({ xStart, yStart, zStart, xEnd, yEnd, zEnd, width, height, trimColor = 0xfbbf24 }) {
+            const halfW = width / 2;
+
+            // Výpočet směru rampy v XZ rovině pro podporu plynule natočených ramp
+            const dx = xEnd - xStart;
+            const dz = zEnd - zStart;
+            const lenXZ = Math.hypot(dx, dz) || 1;
+            const rightX = -dz / lenXZ;
+            const rightZ = dx / lenXZ;
+
+            // 6 přesných rohových bodů hranolu
+            const sL = new THREE.Vector3(xStart - rightX * halfW, yStart, zStart - rightZ * halfW);
+            const sR = new THREE.Vector3(xStart + rightX * halfW, yStart, zStart + rightZ * halfW);
+            const sT = new THREE.Vector3(xStart, yStart + height, zStart);
+
+            const eL = new THREE.Vector3(xEnd - rightX * halfW, yEnd, zEnd - rightZ * halfW);
+            const eR = new THREE.Vector3(xEnd + rightX * halfW, yEnd, zEnd + rightZ * halfW);
+            const eT = new THREE.Vector3(xEnd, yEnd + height, zEnd);
+
+            // Seznam trojúhelníků (CCW winding -> normály směřují VEN!)
+            const tris = [
+                // Levá šikmá plocha
+                [sL, sT, eT],
+                [sL, eT, eL],
+                // Pravá šikmá plocha
+                [sT, sR, eR],
+                [sT, eR, eT],
+                // Přední čelo
+                [sL, sR, sT],
+                // Zadní čelo
+                [eR, eL, eT]
+            ];
+
+            // Registrace přesných kolizních trojúhelníků
+            tris.forEach(t => addCollisionTriangle(t[0], t[1], t[2]));
+
+            // Sestavení vizuálního BufferGeometry ze stejných vrcholů
+            const positions = [];
+            const uvs = [];
+            const uvScaleZ = lenXZ / 18;
+            tris.forEach((t, idx) => {
+                positions.push(t[0].x, t[0].y, t[0].z, t[1].x, t[1].y, t[1].z, t[2].x, t[2].y, t[2].z);
+                if (idx % 2 === 0) uvs.push(0, 0, 1, 0, 1, uvScaleZ);
+                else uvs.push(0, 0, 1, uvScaleZ, 0, uvScaleZ);
+            });
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+            geo.computeVertexNormals();
+
+            const mat = new THREE.MeshStandardMaterial({
+                map: iceTexture,
+                color: 0xdff4ff,
+                roughness: 0.16,
+                metalness: 0.18,
+                flatShading: false
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.receiveShadow = true;
+            mesh.castShadow = true;
+            scene.add(mesh);
+
+            // Svítící vánoční lišty po hřebeni a spodních hranách
+            const railMat = new THREE.MeshBasicMaterial({ color: trimColor });
+            const createEdgeLine = (p1, p2, colMat) => {
+                const lGeo = new THREE.BufferGeometry().setFromPoints([p1.clone().add(new THREE.Vector3(0, 0.08, 0)), p2.clone().add(new THREE.Vector3(0, 0.08, 0))]);
+                scene.add(new THREE.Line(lGeo, new THREE.LineBasicMaterial({ color: colMat })));
+            };
+            createEdgeLine(sT, eT, 0xffd700);
+            createEdgeLine(sL, eL, trimColor);
+            createEdgeLine(sR, eR, trimColor);
+
+            // Blikající světýlka po hřebeni rampy
+            const colors = [0xff3b5c, 0xffd166, 0x22c55e, 0x38bdf8];
+            const steps = Math.max(4, Math.floor(lenXZ / 8));
+            for (let i = 0; i <= steps; i++) {
+                const t = i / steps;
+                const p = new THREE.Vector3().lerpVectors(sT, eT, t);
+                p.y += 0.22;
+                const bulb = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.22, 6, 6),
+                    new THREE.MeshBasicMaterial({ color: colors[i % colors.length] })
+                );
+                bulb.position.copy(p);
+                scene.add(bulb);
+                blinkingLights.push({ mesh: bulb, phase: i * 0.9 + xStart * 0.1 });
+            }
+        }
+
+        function addPlatform(x, topY, z, w, h, d, color = 0xf1f5f9, borderColor = 0xdc2626) {
+            const geo = new THREE.BoxGeometry(w, h, d);
+            const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.08 });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(x, topY - h / 2, z);
+            mesh.receiveShadow = true;
+            mesh.castShadow = true;
+            scene.add(mesh);
+
+            const trim = new THREE.Mesh(
+                new THREE.BoxGeometry(w + 0.35, 0.3, d + 0.35),
+                new THREE.MeshBasicMaterial({ color: borderColor })
+            );
+            trim.position.set(x, topY - 0.18, z);
+            scene.add(trim);
+
+            const box = {
+                minX: x - w / 2, maxX: x + w / 2,
+                minY: topY - h, maxY: topY,
+                minZ: z - d / 2, maxZ: z + d / 2
+            };
+            solidBoxes.push(box);
+            return box;
+        }
+
+        // Vánoční dekorace
+        function addCandyCanePillar(x, y, z, h = 6) {
+            const group = new THREE.Group();
+            group.position.set(x, y, z);
+            const segs = 6;
+            const segH = h / segs;
+            for (let i = 0; i < segs; i++) {
+                const seg = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.28, 0.28, segH, 10),
+                    new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xe11d48 : 0xffffff, roughness: 0.3 })
+                );
+                seg.position.y = i * segH + segH / 2;
+                group.add(seg);
+            }
+            const lantern = new THREE.Mesh(
+                new THREE.SphereGeometry(0.42, 10, 10),
+                new THREE.MeshBasicMaterial({ color: 0xffe066 })
+            );
+            lantern.position.y = h + 0.25;
+            group.add(lantern);
+            scene.add(group);
+        }
+
+        function addChristmasTree(x, y, z, scale = 1.0) {
+            const group = new THREE.Group();
+            group.position.set(x, y, z);
+            group.scale.setScalar(scale);
+
+            const trunk = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.4, 0.55, 2.0, 8),
+                new THREE.MeshStandardMaterial({ color: 0x4a2e1b, roughness: 0.9 })
+            );
+            trunk.position.y = 1.0;
+            group.add(trunk);
+
+            const greenMat = new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.7 });
+            const layers = [
+                { r: 2.9, h: 3.2, y: 3.0 },
+                { r: 2.2, h: 2.8, y: 5.0 },
+                { r: 1.5, h: 2.3, y: 6.7 },
+                { r: 0.9, h: 1.8, y: 8.1 }
+            ];
+            const ballColors = [0xff3b5c, 0xffd166, 0x38bdf8, 0xffffff];
+            layers.forEach((l, idx) => {
+                const cone = new THREE.Mesh(new THREE.ConeGeometry(l.r, l.h, 12), greenMat);
+                cone.position.y = l.y;
+                cone.castShadow = true;
+                group.add(cone);
+
+                const balls = 7 - idx;
+                for (let b = 0; b < balls; b++) {
+                    const ang = (b / balls) * Math.PI * 2 + idx * 0.6;
+                    const ball = new THREE.Mesh(
+                        new THREE.SphereGeometry(0.21, 8, 8),
+                        new THREE.MeshBasicMaterial({ color: ballColors[(b + idx) % ballColors.length] })
+                    );
+                    ball.position.set(Math.cos(ang) * l.r * 0.78, l.y - l.h * 0.25, Math.sin(ang) * l.r * 0.78);
+                    group.add(ball);
+                    blinkingLights.push({ mesh: ball, phase: b + idx * 1.2 });
+                }
+            });
+
+            const star = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.68, 0),
+                new THREE.MeshBasicMaterial({ color: 0xffe047 })
+            );
+            star.position.y = 9.2;
+            group.add(star);
+            scene.add(group);
+        }
+
+        function addGift(x, y, z, col, ribbonCol, size = 1.2) {
+            const g = new THREE.Group();
+            g.position.set(x, y + size / 2, z);
+            const box = new THREE.Mesh(
+                new THREE.BoxGeometry(size, size, size),
+                new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 })
+            );
+            box.castShadow = true;
+            g.add(box);
+            const rm = new THREE.MeshBasicMaterial({ color: ribbonCol });
+            g.add(new THREE.Mesh(new THREE.BoxGeometry(size + 0.06, size + 0.06, size * 0.18), rm));
+            g.add(new THREE.Mesh(new THREE.BoxGeometry(size * 0.18, size + 0.06, size + 0.06), rm));
+            scene.add(g);
+        }
+
+        function addSnowman(x, y, z) {
+            const g = new THREE.Group();
+            g.position.set(x, y, z);
+            const sm = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+            const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.95, 12, 12), sm); b1.position.y = 0.9;
+            const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 12), sm); b2.position.y = 2.2;
+            const b3 = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 12), sm); b3.position.y = 3.15;
+            const nose = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.55, 6), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+            nose.rotation.x = Math.PI / 2; nose.position.set(0, 3.15, 0.6);
+            const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.12, 6, 12), new THREE.MeshBasicMaterial({ color: 0xe11d48 }));
+            scarf.rotation.x = Math.PI / 2; scarf.position.y = 2.7;
+            g.add(b1, b2, b3, nose, scarf);
+            scene.add(g);
+        }
+
+        function addDirectionChevron(x, y, z) {
+            const chev = new THREE.Mesh(
+                new THREE.ConeGeometry(1.1, 2.2, 4),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+            );
+            chev.rotation.x = -Math.PI / 2;
+            chev.scale.set(1, 1, 0.25);
+            chev.position.set(x, y, z);
+            scene.add(chev);
+            blinkingLights.push({ mesh: chev, phase: z * 0.3 });
+        }
+
+        // =========================================================================
+        // STAVBA TRATĚ (surf_xmas_v2) - Široká, plynulá a 100% doskočitelná
+        // =========================================================================
+        function buildCourseV2() {
+            // 1. START SPAWN PLOŠINA
+            addPlatform(0, 24, 0, 18, 2, 16, 0xf1f5f9, 0xe11d48);
+            addCandyCanePillar(-7.5, 24, -6.5, 5.5);
+            addCandyCanePillar(7.5, 24, -6.5, 5.5);
+            addGift(-5.5, 24, -3.5, 0xe11d48, 0xffd166, 1.3);
+            addGift(5.5, 24, -3.5, 0x10b981, 0xffffff, 1.4);
+            addDirectionChevron(0, 24.4, -5.2);
+            addDirectionChevron(0, 24.4, -7.2);
+
+            // 2. RAMPA 1 (rovná, extrémně široká a příjemně klesající pro jistý první dopad)
+            addSurfRamp({
+                xStart: 0, yStart: 13.5, zStart: -10,
+                xEnd: 0,   yEnd: 7.5,    zEnd: -72,
+                width: 15, height: 8.8, trimColor: 0xe11d48
+            });
+
+            // 3. RAMPA 2 (lehce vpravo - přeskok s velkou rezervou)
+            addSurfRamp({
+                xStart: 11, yStart: 5.5, zStart: -82,
+                xEnd: 14,   yEnd: 0.0,   zEnd: -152,
+                width: 15, height: 8.8, trimColor: 0x22c55e
+            });
+
+            // 4. RAMPA 3 (zpět ke středu, krásný plynulý oblouk před Checkpointem)
+            addSurfRamp({
+                xStart: 6, yStart: -2.0, zStart: -162,
+                xEnd: 0,   yEnd: -4.0,   zEnd: -222,
+                width: 15, height: 8.8, trimColor: 0x38bdf8
+            });
+
+            // 5. CHECKPOINT 1 PLOŠINA
+            const cpBox = addPlatform(0, -3.0, -246, 26, 2, 26, 0xf8fafc, 0x10b981);
+            checkpointBounds = {
+                minX: cpBox.minX, maxX: cpBox.maxX,
+                minY: cpBox.maxY - 0.5, maxY: cpBox.maxY + 8,
+                minZ: cpBox.minZ, maxZ: cpBox.maxZ
+            };
+            addCandyCanePillar(-10, -3.0, -238, 6.5);
+            addCandyCanePillar(10, -3.0, -238, 6.5);
+            addSnowman(-8.5, -3.0, -252);
+            addSnowman(8.5, -3.0, -252);
+            addChristmasTree(0, -3.0, -255, 0.9);
+            addDirectionChevron(0, -2.5, -256);
+
+            // Zelený portál/věnec nad checkpointem
+            const arch = new THREE.Mesh(
+                new THREE.TorusGeometry(6.5, 0.45, 10, 28, Math.PI),
+                new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5 })
+            );
+            arch.position.set(0, -3.0, -236);
+            scene.add(arch);
+
+            // 6. RAMPA 4 (dlouhá zrychlovací downhill rampa z Checkpointu)
+            addSurfRamp({
+                xStart: 0, yStart: -14.0, zStart: -262,
+                xEnd: -6,  yEnd: -22.0,   zEnd: -332,
+                width: 15, height: 9.0, trimColor: 0xfbbf24
+            });
+
+            // 7. RAMPA 5 (rychlá středová rampa)
+            addSurfRamp({
+                xStart: -10, yStart: -23.5, zStart: -344,
+                xEnd: 0,     yEnd: -28.0,   zEnd: -414,
+                width: 15, height: 9.0, trimColor: 0xe11d48
+            });
+
+            // 8. RAMPA 6 (finální široká rampa mířící k vánočnímu náměstí)
+            addSurfRamp({
+                xStart: 4, yStart: -29.0, zStart: -426,
+                xEnd: 0,   yEnd: -28.0,   zEnd: -486,
+                width: 16, height: 9.0, trimColor: 0x22c55e
+            });
+
+            // 9. CÍLOVÁ PLOŠINA (Vánoční náměstí)
+            const finBox = addPlatform(0, -27.5, -520, 40, 2.5, 42, 0xf8fafc, 0xfbbf24);
+            finishBounds = {
+                minX: finBox.minX, maxX: finBox.maxX,
+                minY: finBox.maxY - 0.5, maxY: finBox.maxY + 12,
+                minZ: finBox.minZ, maxZ: finBox.maxZ
+            };
+            addChristmasTree(0, -27.5, -526, 2.9);
+            addSnowman(-12, -27.5, -514);
+            addSnowman(12, -27.5, -514);
+            addCandyCanePillar(-15, -27.5, -504, 7);
+            addCandyCanePillar(15, -27.5, -504, 7);
+            addGift(-5.5, -27.5, -521, 0xe11d48, 0xffd166, 2.2);
+            addGift(5.5, -27.5, -521, 0x10b981, 0xffffff, 2.5);
+            addGift(-2.5, -27.5, -519, 0x3b82f6, 0xffd166, 1.7);
+            addGift(2.8, -27.5, -522, 0xa855f7, 0xffffff, 1.9);
+
+            const finishLight = new THREE.PointLight(0xffe066, 3.0, 65);
+            finishLight.position.set(0, -10, -526);
+            scene.add(finishLight);
+        }
+
+        // =========================================================================
+        // KOLIZNÍ MATEMATIKA: NEJBLIŽŠÍ BOD NA TROJÚHELNÍKU
+        // =========================================================================
+        const _ab = new THREE.Vector3(), _ac = new THREE.Vector3(), _ap = new THREE.Vector3();
+        const _bp = new THREE.Vector3(), _cp = new THREE.Vector3();
+
+        function closestPointOnTriangle(p, a, b, c, out) {
+            _ab.subVectors(b, a);
+            _ac.subVectors(c, a);
+            _ap.subVectors(p, a);
+            const d1 = _ab.dot(_ap);
+            const d2 = _ac.dot(_ap);
+            if (d1 <= 0 && d2 <= 0) return out.copy(a);
+
+            _bp.subVectors(p, b);
+            const d3 = _ab.dot(_bp);
+            const d4 = _ac.dot(_bp);
+            if (d3 >= 0 && d4 <= d3) return out.copy(b);
+
+            const vc = d1 * d4 - d3 * d2;
+            if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+                const v = d1 / (d1 - d3);
+                return out.copy(a).addScaledVector(_ab, v);
+            }
+
+            _cp.subVectors(p, c);
+            const d5 = _ab.dot(_cp);
+            const d6 = _ac.dot(_cp);
+            if (d6 >= 0 && d5 <= d6) return out.copy(c);
+
+            const vb = d5 * d2 - d1 * d6;
+            if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+                const w = d2 / (d2 - d6);
+                return out.copy(a).addScaledVector(_ac, w);
+            }
+
+            const va = d3 * d6 - d5 * d4;
+            if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+                const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+                return out.copy(b).addScaledVector(c.clone().sub(b), w);
+            }
+
+            const denom = 1.0 / (va + vb + vc);
+            const v = vb * denom;
+            const w = vc * denom;
+            return out.copy(a).addScaledVector(_ab, v).addScaledVector(_ac, w);
+        }
+
+        // GoldSrc ClipVelocity (overbounce = 1.0, nulový odraz -> 100% převod do skluzu)
+        function clipVelocity(vel, normal) {
+            const backoff = vel.dot(normal);
+            if (backoff < 0) {
+                vel.addScaledVector(normal, -backoff);
+            }
+        }
+
+        // =========================================================================
+        // HLAVNÍ FYZIKÁLNÍ KROK (120 Hz fixed timestep)
+        // =========================================================================
+        const _closest = new THREE.Vector3();
+        const _diff = new THREE.Vector3();
+
+        function stepPhysics(dt) {
+            if (!isPlaying || isFinished) return;
+
+            // Start stopek při opuštění startu
+            if (!timerStarted && (player.pos.z < -2 || Math.hypot(player.vel.x, player.vel.z) > 2.5)) {
+                timerStarted = true;
+            }
+            if (timerStarted) elapsedTime += dt;
+
+            // Směrové vektory z kamery
+            const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)).normalize();
+            const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw)).normalize();
+
+            const fMove = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+            const sMove = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+
+            const wishVel = new THREE.Vector3()
+                .addScaledVector(forward, fMove)
+                .addScaledVector(right, sMove);
+            if (wishVel.lengthSq() > 1) wishVel.normalize();
+
+            const wishSpeedFull = wishVel.length() * PHYS.maxGroundSpeed;
+            const wishDir = wishVel.clone();
+            if (wishDir.lengthSq() > 0) wishDir.normalize();
+
+            // 1. Pohyb na zemi vs ve vzduchu / na rampě
+            if (player.onGround && !player.onRamp) {
+                // Tření
+                const spd = Math.hypot(player.vel.x, player.vel.z);
+                if (spd > 0.01) {
+                    const drop = spd * PHYS.groundFriction * dt;
+                    const ns = Math.max(0, spd - drop) / spd;
+                    player.vel.x *= ns;
+                    player.vel.z *= ns;
+                }
+                // Ground Accelerate
+                const cur = player.vel.dot(wishDir);
+                const add = wishSpeedFull - cur;
+                if (add > 0) {
+                    const accel = Math.min(add, PHYS.groundAccel * dt * PHYS.maxGroundSpeed);
+                    player.vel.addScaledVector(wishDir, accel);
+                }
+                if (keys.space) {
+                    player.vel.y = PHYS.jumpVel;
+                    player.onGround = false;
+                }
+            } else {
+                // GoldSrc PM_AirAccelerate (žádné tření na rampě!)
+                const wishSpd = Math.min(wishSpeedFull, PHYS.airWishCap);
+                const curSpd = player.vel.dot(wishDir);
+                const addSpd = wishSpd - curSpd;
+                if (addSpd > 0) {
+                    let accelSpd = PHYS.airAccel * wishSpeedFull * dt;
+                    if (accelSpd > addSpd) accelSpd = addSpd;
+                    player.vel.addScaledVector(wishDir, accelSpd);
+                }
+
+                // Skok z rampy
+                if (player.onRamp && keys.space && player.wishJump) {
+                    player.vel.y = PHYS.jumpVel;
+                    player.vel.addScaledVector(player.rampNormal, 3.2);
+                    player.onRamp = false;
+                    player.wishJump = false;
+                }
+            }
+
+            // 2. Gravitace
+            player.vel.y -= PHYS.gravity * dt;
+
+            // 3. AKTIVNÍ PŘILNAVOST KE STĚNĚ (Sticky Surf Adhesion)
+            if (player.onRamp && !keys.space) {
+                // Kolik hráč strafuje směrem DO rampy?
+                const strafeIntoRamp = Math.max(0, -wishDir.dot(player.rampNormal));
+                // Baseline lepivost + bonus za správný strafe (A/D)
+                const stickyFactor = PHYS.wallStickiness * (0.55 + strafeIntoRamp * 1.45);
+                // Jemný přítlak proti normále stěny
+                player.vel.addScaledVector(player.rampNormal, -stickyFactor * 14.5 * dt);
+            }
+
+            // Limit maximální rychlosti
+            const curTotal = player.vel.length();
+            if (curTotal > PHYS.maxAirSpeed) {
+                player.vel.multiplyScalar(PHYS.maxAirSpeed / curTotal);
+            }
+
+            // 4. Posun
+            player.pos.addScaledVector(player.vel, dt);
+
+            // 5. Detekce kolizí a vícenásobný ClipVelocity (až 4 iterace)
+            player.onGround = false;
+            let bestRampDist = PHYS.playerRadius + PHYS.stickyProbeDist;
+            let touchedRamp = false;
+            let nearestNormal = new THREE.Vector3(0, 1, 0);
+
+            // 5a. Plošiny (solidBoxes)
+            for (const b of solidBoxes) {
+                const cx = Math.max(b.minX, Math.min(player.pos.x, b.maxX));
+                const cy = Math.max(b.minY, Math.min(player.pos.y, b.maxY));
+                const cz = Math.max(b.minZ, Math.min(player.pos.z, b.maxZ));
+                _diff.set(player.pos.x - cx, player.pos.y - cy, player.pos.z - cz);
+                const distSq = _diff.lengthSq();
+                if (distSq < PHYS.playerRadius * PHYS.playerRadius) {
+                    const dist = Math.sqrt(distSq) || 0.0001;
+                    const n = _diff.divideScalar(dist);
+                    player.pos.addScaledVector(n, PHYS.playerRadius - dist);
+                    clipVelocity(player.vel, n);
+                    if (n.y > 0.78) {
+                        player.onGround = true;
+                        player.wishJump = true;
+                    }
+                }
+            }
+
+            // 5b. Surf rampy (přesné trojúhelníky)
+            for (let iter = 0; iter < 4; iter++) {
+                let hadHit = false;
+                for (const tri of collisionTris) {
+                    closestPointOnTriangle(player.pos, tri.a, tri.b, tri.c, _closest);
+                    _diff.subVectors(player.pos, _closest);
+                    const dist = _diff.length();
+
+                    // Magnetická sonda pro plynulý kontakt při rychlém klouzání
+                    if (tri.normal.y >= PHYS.rampMinNormalY && tri.normal.y <= PHYS.rampMaxNormalY && dist < bestRampDist) {
+                        // Kontrola, že hráč je z vnější (surfovatelné) strany plochy
+                        if (_diff.dot(tri.normal) >= -0.25) {
+                            bestRampDist = dist;
+                            touchedRamp = true;
+                            nearestNormal.copy(tri.normal);
+                        }
+                    }
+
+                    // Tvrdá kolize s rampou (vytlačení + 100% tangential ClipVelocity)
+                    if (dist < PHYS.playerRadius) {
+                        const n = dist > 0.0001 ? _diff.clone().divideScalar(dist) : tri.normal;
+                        const penetration = PHYS.playerRadius - dist;
+                        player.pos.addScaledVector(n, penetration);
+                        clipVelocity(player.vel, n);
+                        hadHit = true;
+
+                        if (tri.normal.y >= PHYS.rampMinNormalY && tri.normal.y <= PHYS.rampMaxNormalY) {
+                            touchedRamp = true;
+                            nearestNormal.copy(tri.normal);
+                        } else if (n.y > 0.78) {
+                            player.onGround = true;
+                        }
+                    }
+                }
+                if (!hadHit) break;
+            }
+
+            // 6. Sticky positional snap (udrží hráče přilepeného v konstantní vzdálenosti od stěny)
+            if (touchedRamp && !keys.space) {
+                const awayVel = player.vel.dot(nearestNormal);
+                const snapThreshold = 3.2 * PHYS.wallStickiness;
+                if (awayVel < snapThreshold) {
+                    player.onRamp = true;
+                    player.rampNormal.copy(nearestNormal);
+                    player.wishJump = true;
+
+                    // Jemné přitažení na dotek ke stěně
+                    const gap = bestRampDist - PHYS.playerRadius;
+                    if (gap > 0.02 && gap < PHYS.stickyProbeDist) {
+                        player.pos.addScaledVector(nearestNormal, -gap * Math.min(1, 18 * dt * PHYS.wallStickiness));
+                    }
+
+                    // Strana stěny relativně ke kameře pro UI a náklon
+                    const sideDot = nearestNormal.dot(right);
+                    player.rampSide = sideDot > 0.15 ? -1 : (sideDot < -0.15 ? 1 : 0);
+                } else {
+                    player.onRamp = false;
+                    player.rampSide = 0;
+                }
+            } else {
+                player.onRamp = false;
+                player.rampSide = 0;
+            }
+
+            // 7. Checkpoint trigger
+            if (currentStage === 1 && checkpointBounds &&
+                player.pos.x >= checkpointBounds.minX && player.pos.x <= checkpointBounds.maxX &&
+                player.pos.z >= checkpointBounds.minZ && player.pos.z <= checkpointBounds.maxZ &&
+                player.pos.y >= checkpointBounds.minY && player.pos.y <= checkpointBounds.maxY) {
+                currentStage = 2;
+                activeSpawn.set(0, -1.2, -242);
+                activeYaw = 0;
+                document.getElementById('stage-display').textContent = '2 / 2';
+                showToast('🎄 CHECKPOINT 1 ULOŽEN!');
+                audio.playChime([523.25, 659.25, 783.99]);
+            }
+
+            // 8. Finish trigger
+            if (finishBounds &&
+                player.pos.x >= finishBounds.minX && player.pos.x <= finishBounds.maxX &&
+                player.pos.z >= finishBounds.minZ && player.pos.z <= finishBounds.maxZ &&
+                player.pos.y >= finishBounds.minY && player.pos.y <= finishBounds.maxY) {
+                triggerWin();
+            }
+
+            // 9. Pád pod mapu -> teleport na checkpoint / start
+            if (player.pos.y < -65) {
+                triggerFlash();
+                respawnAtCheckpoint();
+            }
+        }
+
+        // =========================================================================
+        // RESPAWN, CÍL, EFEKTY
+        // =========================================================================
+        function triggerFlash() {
+            const f = document.getElementById('flash-overlay');
+            f.style.opacity = '0.85';
+            setTimeout(() => { f.style.opacity = '0'; }, 120);
+        }
+
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.firstElementChild.textContent = msg;
+            el.style.opacity = '1';
+            el.style.transform = 'translate(-50%, 0)';
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transform = 'translate(-50%, -8px)';
+            }, 2200);
+        }
+
+        function respawnAtCheckpoint() {
+            player.pos.copy(activeSpawn);
+            player.vel.set(0, 0, 0);
+            player.yaw = activeYaw;
+            player.pitch = -0.06;
+            player.roll = 0;
+            player.onGround = false;
+            player.onRamp = false;
+            if (currentStage === 1) {
+                timerStarted = false;
+                elapsedTime = 0;
+            }
+        }
+
+        function resetToStart() {
+            currentStage = 1;
+            activeSpawn.copy(startSpawn);
+            activeYaw = startYaw;
+            timerStarted = false;
+            elapsedTime = 0;
+            isFinished = false;
+            document.getElementById('stage-display').textContent = '1 / 2';
+            respawnAtCheckpoint();
+        }
+
+        function triggerWin() {
+            isFinished = true;
+            if (document.pointerLockElement) document.exitPointerLock();
+            audio.updateSlide(0, false, false);
+            audio.playChime([523.25, 659.25, 783.99, 1046.5, 1318.5]);
+
+            if (bestTime === null || elapsedTime < bestTime) {
+                bestTime = elapsedTime;
+                localStorage.setItem('surf_xmas_v2_best', bestTime.toFixed(2));
+            }
+            document.getElementById('final-time').textContent = formatTime(elapsedTime);
+            document.getElementById('best-time').textContent = formatTime(bestTime);
+
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('hud').classList.remove('flex');
+            document.getElementById('win-overlay').classList.remove('hidden');
+            document.getElementById('win-overlay').classList.add('flex');
+
+            // Ohňostroj u cílového stromečku
+            const fp = fireworkParticles.geometry.attributes.position.array;
+            for (let i = 0; i < fireworkData.length; i++) {
+                fp[i * 3] = (Math.random() - 0.5) * 6;
+                fp[i * 3 + 1] = -10 + Math.random() * 4;
+                fp[i * 3 + 2] = -526 + (Math.random() - 0.5) * 6;
+                fireworkData[i].life = 1.5 + Math.random() * 1.5;
+                fireworkData[i].vel.set((Math.random() - 0.5) * 24, 6 + Math.random() * 18, (Math.random() - 0.5) * 24);
+            }
+            fireworkParticles.geometry.attributes.position.needsUpdate = true;
+        }
+
+        // =========================================================================
+        // EVENTY & OVLÁDÁNÍ
+        // =========================================================================
+        function setupEvents() {
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            const playBtn = document.getElementById('play-btn');
+            playBtn.addEventListener('click', () => {
+                audio.resume();
+                startGame();
+            });
+
+            document.getElementById('menu-restart-btn').addEventListener('click', () => {
+                audio.resume();
+                resetToStart();
+                startGame();
+            });
+
+            document.getElementById('restart-win-btn').addEventListener('click', () => {
+                audio.resume();
+                document.getElementById('win-overlay').classList.add('hidden');
+                document.getElementById('win-overlay').classList.remove('flex');
+                resetToStart();
+                startGame();
+            });
+
+            // Slidery nastavení
+            const stickSlider = document.getElementById('stickiness-slider');
+            const stickVal = document.getElementById('stickiness-val');
+            stickSlider.addEventListener('input', () => {
+                PHYS.wallStickiness = parseInt(stickSlider.value, 10) / 100;
+                stickVal.textContent = `${stickSlider.value}%`;
+            });
+
+            const sensSlider = document.getElementById('sens-slider');
+            const sensVal = document.getElementById('sens-val');
+            sensSlider.addEventListener('input', () => {
+                PHYS.mouseSensitivity = parseFloat(sensSlider.value) * 0.001;
+                sensVal.textContent = parseFloat(sensSlider.value).toFixed(1);
+            });
+
+            const muteBtn = document.getElementById('mute-toggle-btn');
+            muteBtn.addEventListener('click', () => {
+                audio.resume();
+                audio.setMuted(!audio.muted);
+                muteBtn.textContent = audio.muted ? '🔇 Ztlumeno' : '🔊 Zapnuto';
+            });
+
+            // Pointer Lock + Fallback
+            document.addEventListener('pointerlockchange', () => {
+                pointerLocked = (document.pointerLockElement === renderer.domElement);
+                if (pointerLocked) {
+                    enterPlayUI();
+                } else if (!isFinished) {
+                    // Pokud hráč zmáčkne ESC, ukážeme pauzu
+                    pauseGame();
+                }
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isPlaying || isFinished) return;
+                if (pointerLocked) {
+                    player.yaw -= e.movementX * PHYS.mouseSensitivity;
+                    player.pitch -= e.movementY * PHYS.mouseSensitivity;
+                    player.pitch = Math.max(-Math.PI / 2 + 0.08, Math.min(Math.PI / 2 - 0.08, player.pitch));
+                } else if (isDraggingLook) {
+                    const dx = e.clientX - lastDragX;
+                    const dy = e.clientY - lastDragY;
+                    lastDragX = e.clientX;
+                    lastDragY = e.clientY;
+                    player.yaw -= dx * PHYS.mouseSensitivity * 1.4;
+                    player.pitch -= dy * PHYS.mouseSensitivity * 1.4;
+                    player.pitch = Math.max(-Math.PI / 2 + 0.08, Math.min(Math.PI / 2 - 0.08, player.pitch));
+                }
+            });
+
+            renderer.domElement.addEventListener('mousedown', (e) => {
+                if (!isPlaying || pointerLocked) return;
+                isDraggingLook = true;
+                lastDragX = e.clientX;
+                lastDragY = e.clientY;
+            });
+            window.addEventListener('mouseup', () => { isDraggingLook = false; });
+
+            // Klávesnice
+            document.addEventListener('keydown', (e) => {
+                const c = e.code;
+                if (c === 'KeyW') keys.w = true;
+                if (c === 'KeyA') keys.a = true;
+                if (c === 'KeyS') keys.s = true;
+                if (c === 'KeyD') keys.d = true;
+                if (c === 'Space') {
+                    keys.space = true;
+                    if (isPlaying) e.preventDefault();
+                }
+                if (c === 'KeyR' && isPlaying) {
+                    triggerFlash();
+                    resetToStart();
+                }
+                if (c === 'KeyC' && isPlaying) {
+                    triggerFlash();
+                    respawnAtCheckpoint();
+                }
+                if (c === 'KeyM') {
+                    audio.resume();
+                    audio.setMuted(!audio.muted);
+                    muteBtn.textContent = audio.muted ? '🔇 Ztlumeno' : '🔊 Zapnuto';
+                }
+                if (c === 'Escape' && isPlaying && !pointerLocked) {
+                    pauseGame();
+                }
+            });
+
+            document.addEventListener('keyup', (e) => {
+                const c = e.code;
+                if (c === 'KeyW') keys.w = false;
+                if (c === 'KeyA') keys.a = false;
+                if (c === 'KeyS') keys.s = false;
+                if (c === 'KeyD') keys.d = false;
+                if (c === 'Space') { keys.space = false; player.wishJump = true; }
+            });
+        }
+
+        function startGame() {
+            isFinished = false;
+            enterPlayUI();
+            try {
+                const p = renderer.domElement.requestPointerLock();
+                if (p && p.catch) p.catch(() => {});
+            } catch (_) {}
+        }
+
+        function enterPlayUI() {
+            isPlaying = true;
+            document.getElementById('menu-overlay').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('hud').classList.add('flex');
+            document.getElementById('crosshair').style.display = 'block';
+        }
+
+        function pauseGame() {
+            isPlaying = false;
+            audio.updateSlide(0, false, false);
+            document.getElementById('crosshair').style.display = 'none';
+            document.getElementById('menu-overlay').classList.remove('hidden');
+            document.getElementById('play-btn').textContent = 'Pokračovat';
+            document.getElementById('menu-restart-btn').classList.remove('hidden');
+        }
+
+        // =========================================================================
+        // HUD A SMYČKA
+        // =========================================================================
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            const ms = Math.floor((sec % 1) * 100);
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}`;
+        }
+
+        function updateHUD() {
+            const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
+            const speedU = Math.round(horizSpeed * UNITS_PER_METER);
+            const speedEl = document.getElementById('speed-display');
+            speedEl.textContent = speedU;
+
+            if (speedU >= 1100) speedEl.className = 'mono text-4xl sm:text-5xl font-extrabold text-rose-400 leading-none tracking-tight';
+            else if (speedU >= 700) speedEl.className = 'mono text-4xl sm:text-5xl font-extrabold text-amber-300 leading-none tracking-tight';
+            else if (speedU >= 400) speedEl.className = 'mono text-4xl sm:text-5xl font-extrabold text-cyan-300 leading-none tracking-tight';
+            else speedEl.className = 'mono text-4xl sm:text-5xl font-extrabold text-white leading-none tracking-tight';
+
+            document.getElementById('timer-display').textContent = formatTime(elapsedTime);
+
+            // Indikátor SURFING + šipka strany
+            const badge = document.getElementById('surf-badge');
+            const aL = document.getElementById('surf-arrow-left');
+            const aR = document.getElementById('surf-arrow-right');
+            if (player.onRamp) {
+                badge.style.opacity = '1';
+                badge.style.transform = 'scale(1)';
+                aL.classList.toggle('hidden', player.rampSide !== -1);
+                aR.classList.toggle('hidden', player.rampSide !== 1);
+            } else {
+                badge.style.opacity = '0';
+                badge.style.transform = 'scale(0.9)';
+            }
+
+            // Efekt rychlosti na okrajích
+            const vig = document.getElementById('speed-vignette');
+            vig.style.opacity = Math.max(0, Math.min(0.8, (speedU - 450) / 850));
+
+            // Vizualizér kláves
+            const setKV = (id, on) => {
+                const el = document.getElementById(id);
+                if (on) {
+                    el.classList.add('bg-cyan-400', 'text-slate-950', 'border-cyan-200');
+                    el.classList.remove('text-slate-300');
+                } else {
+                    el.classList.remove('bg-cyan-400', 'text-slate-950', 'border-cyan-200');
+                    el.classList.add('text-slate-300');
+                }
+            };
+            setKV('kv-w', keys.w);
+            setKV('kv-a', keys.a);
+            setKV('kv-s', keys.s);
+            setKV('kv-d', keys.d);
+            setKV('kv-space', keys.space);
+
+            audio.updateSlide(speedU, player.onRamp, isPlaying && !isFinished);
+        }
+
+        function loop(now) {
+            requestAnimationFrame(loop);
+            const rawDt = Math.min((now - lastFrameTime) / 1000, PHYS.maxFrameDt);
+            lastFrameTime = now;
+
+            // Fixed-timestep akumulátor (120 Hz)
+            accumulator += rawDt;
+            while (accumulator >= PHYS.fixedDt) {
+                stepPhysics(PHYS.fixedDt);
+                accumulator -= PHYS.fixedDt;
+            }
+
+            // Dynamický camera roll (náklon při surfování na stěně)
+            const targetRoll = player.onRamp ? (-player.rampSide * 0.068) : 0;
+            player.roll += (targetRoll - player.roll) * Math.min(1, rawDt * 10);
+
+            // Dynamické FOV podle rychlosti
+            const speedU = Math.hypot(player.vel.x, player.vel.z) * UNITS_PER_METER;
+            const targetFov = Math.min(96, 75 + Math.max(0, (speedU - 260) / 55));
+            camera.fov += (targetFov - camera.fov) * Math.min(1, rawDt * 7);
+            camera.updateProjectionMatrix();
+
+            // Pozice a rotace kamery
+            camera.position.set(player.pos.x, player.pos.y + PHYS.eyeOffset, player.pos.z);
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = player.yaw;
+            camera.rotation.x = player.pitch;
+            camera.rotation.z = player.roll;
+
+            // Sníh následuje hráče
+            if (snowField) {
+                snowField.position.set(player.pos.x, player.pos.y, player.pos.z);
+                const sp = snowField.geometry.attributes.position.array;
+                for (let i = 0; i < sp.length; i += 3) {
+                    sp[i + 1] -= 8.5 * rawDt;
+                    if (sp[i + 1] < -45) sp[i + 1] = 45;
+                }
+                snowField.geometry.attributes.position.needsUpdate = true;
+            }
+
+            // Sněhové jiskry zpod hráče při surfování
+            if (sprayParticles) {
+                const pa = sprayParticles.geometry.attributes.position.array;
+                if (player.onRamp && speedU > 220) {
+                    for (let k = 0; k < 2; k++) {
+                        const idx = sprayData.findIndex(d => d.life <= 0);
+                        if (idx !== -1) {
+                            sprayData[idx].life = 0.28 + Math.random() * 0.22;
+                            pa[idx * 3] = player.pos.x - player.rampNormal.x * PHYS.playerRadius;
+                            pa[idx * 3 + 1] = player.pos.y - player.rampNormal.y * PHYS.playerRadius;
+                            pa[idx * 3 + 2] = player.pos.z - player.rampNormal.z * PHYS.playerRadius;
+                            sprayData[idx].vel.set(
+                                (Math.random() - 0.5) * 4 + player.rampNormal.x * 3,
+                                2 + Math.random() * 3,
+                                (Math.random() - 0.5) * 4 + player.rampNormal.z * 3
+                            );
+                        }
+                    }
+                }
+                for (let i = 0; i < sprayData.length; i++) {
+                    if (sprayData[i].life > 0) {
+                        sprayData[i].life -= rawDt;
+                        pa[i * 3] += sprayData[i].vel.x * rawDt;
+                        pa[i * 3 + 1] += sprayData[i].vel.y * rawDt;
+                        pa[i * 3 + 2] += sprayData[i].vel.z * rawDt;
+                        if (sprayData[i].life <= 0) pa[i * 3 + 1] = -999;
+                    }
+                }
+                sprayParticles.geometry.attributes.position.needsUpdate = true;
+            }
+
+            // Ohňostroj v cíli
+            if (isFinished && fireworkParticles) {
+                const fp = fireworkParticles.geometry.attributes.position.array;
+                for (let i = 0; i < fireworkData.length; i++) {
+                    if (fireworkData[i].life > 0) {
+                        fireworkData[i].life -= rawDt;
+                        fireworkData[i].vel.y -= 9.8 * rawDt;
+                        fp[i * 3] += fireworkData[i].vel.x * rawDt;
+                        fp[i * 3 + 1] += fireworkData[i].vel.y * rawDt;
+                        fp[i * 3 + 2] += fireworkData[i].vel.z * rawDt;
+                    }
+                }
+                fireworkParticles.geometry.attributes.position.needsUpdate = true;
+            }
+
+            // Jemné blikání světel a vlnění polární záře
+            const t = now * 0.003;
+            for (let i = 0; i < blinkingLights.length; i++) {
+                const b = blinkingLights[i];
+                const s = 0.85 + Math.sin(t + b.phase) * 0.22;
+                b.mesh.scale.setScalar(s);
+            }
+            if (auroraMesh) {
+                auroraMesh.material.opacity = 0.13 + Math.sin(now * 0.0008) * 0.04;
+            }
+
+            if (isPlaying) updateHUD();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
